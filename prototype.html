@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dice Breaker Prototype</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #020617; color: #e5e7eb; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      main { max-width: 1180px; margin: 0 auto; padding: 20px; }
+      header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; border-bottom: 1px solid #1e293b; padding-bottom: 16px; flex-wrap: wrap; }
+      h1, h2, h3, p { margin: 0; }
+      h1 { font-size: 28px; }
+      .muted { color: #94a3b8; font-size: 14px; }
+      .stats, .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .pill { border: 1px solid #334155; border-radius: 6px; padding: 8px 10px; font-size: 14px; }
+      .gold { border-color: #b45309; color: #fde68a; }
+      .layout { display: grid; grid-template-columns: 1fr 320px; gap: 20px; margin-top: 18px; }
+      .message { margin: 14px 0; color: #cbd5e1; }
+      .dice { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+      .die { min-height: 126px; border: 1px solid #334155; background: #0f172a; color: #e5e7eb; border-radius: 6px; padding: 10px; text-align: left; cursor: pointer; }
+      .die.locked { border-color: #fbbf24; background: #451a03; }
+      .die:disabled { opacity: .7; cursor: not-allowed; }
+      .face { font-size: 30px; font-weight: 800; margin-bottom: 4px; }
+      .faces { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+      .mini { font-size: 11px; border-radius: 4px; padding: 2px 5px; background: #334155; color: #cbd5e1; }
+      .mini.mod { background: #164e63; color: #cffafe; }
+      button { border: 0; border-radius: 6px; padding: 10px 13px; background: #06b6d4; color: #082f49; font-weight: 800; cursor: pointer; }
+      button.secondary { background: transparent; color: #e5e7eb; border: 1px solid #475569; }
+      button:disabled { opacity: .45; cursor: not-allowed; }
+      .patterns, .shop { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+      .card, .panel { border: 1px solid #334155; background: #0f172a; border-radius: 6px; padding: 12px; }
+      .card button { width: 100%; margin-top: 10px; }
+      .kind { color: #67e8f9; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+      .hit { color: #86efac; font-size: 12px; margin-top: 4px; }
+      .miss { color: #fca5a5; font-size: 12px; margin-top: 4px; }
+      aside { display: flex; flex-direction: column; gap: 12px; }
+      .relic { background: #1e293b; border-radius: 6px; padding: 9px; margin-top: 8px; }
+      .scoreTotal { color: #a5f3fc; font-size: 30px; font-weight: 900; margin-top: 8px; }
+      .controls { margin-top: 14px; }
+      @media (max-width: 850px) {
+        .layout { grid-template-columns: 1fr; }
+        .dice { grid-template-columns: repeat(2, 1fr); }
+        .patterns, .shop { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Dice Breaker</h1>
+          <p class="muted">Roguelike dice-building prototype</p>
+        </div>
+        <div class="stats">
+          <div class="pill" id="roundStat"></div>
+          <div class="pill" id="targetStat"></div>
+          <div class="pill gold" id="goldStat"></div>
+        </div>
+      </header>
+
+      <p class="message" id="message"></p>
+      <div class="layout">
+        <section>
+          <div class="dice" id="dice"></div>
+          <div class="controls row" id="controls"></div>
+          <div class="patterns" id="patterns"></div>
+          <div id="shopWrap"></div>
+        </section>
+        <aside>
+          <div class="panel">
+            <h2>Last Score</h2>
+            <div id="lastScore" class="muted" style="margin-top:8px">No score yet.</div>
+          </div>
+          <div class="panel">
+            <h2>Relics</h2>
+            <div id="relics" class="muted" style="margin-top:8px">None yet.</div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <script>
+      const targets = [100, 250, 500, 1000, 2500];
+      const patterns = [
+        { id: "three", name: "Three of a Kind", base: 40, mult: 2 },
+        { id: "four", name: "Four of a Kind", base: 80, mult: 3 },
+        { id: "house", name: "Full House", base: 110, mult: 3 },
+        { id: "small", name: "Small Straight", base: 120, mult: 2 },
+        { id: "large", name: "Large Straight", base: 180, mult: 3 },
+        { id: "five", name: "Five of a Kind", base: 250, mult: 5 }
+      ];
+      const relicPool = [
+        ["lucky", "Lucky Charm", 7, "Lucky faces give +50 score."],
+        ["crown", "Golden Crown", 7, "Every 6 gives +20 score."],
+        ["gambler", "Gambler", 8, "Odd numbers give x1.5 multiplier each."],
+        ["engineer", "Engineer", 9, "Modified face flat relic bonuses trigger twice."],
+        ["magnet", "Magnet", 10, "Last die copies the highest rolled value."],
+        ["cores", "Loaded Cores", 6, "Modified rolled faces give +15 score."],
+        ["mirror", "Mirror Box", 10, "First and last dice matching gives x2."],
+        ["odd", "Odd Job", 6, "Three odd values give +80 score."],
+        ["even", "Even Flow", 6, "Three even values give +80 score."],
+        ["straight", "Straight Edge", 8, "Straights gain +1 multiplier."],
+        ["money", "House Money", 8, "Full House earns +6 extra gold."],
+        ["wild", "Wildcard License", 7, "Wild faces add +1 multiplier."],
+        ["interest", "Compound Interest", 9, "+5% multiplier per held gold."],
+        ["gear", "Fifth Gear", 8, "Five of a Kind gains +2 multiplier."],
+        ["forge", "Crownforge", 9, "Modified 6s give another +40 score."],
+        ["low", "Lowball", 5, "1s and Void faces give +35 score."],
+        ["spark", "Spark Plug", 6, "Lucky next to a 6 gives +70 score."],
+        ["echo", "Echo Dice", 10, "Each pair gives +25 score."],
+        ["jackpot", "Jackpot", 11, "Three Lucky faces gives x3 multiplier."],
+        ["boss", "Boss Key", 12, "Boss round scores x1.5."]
+      ].map(([id, name, cost, text]) => ({ id, name, cost, text }));
+
+      const makeFace = (kind, value, modified = false) => ({ kind, value, modified });
+      const numberFace = (n, modified = false) => makeFace("number", n, modified);
+      const label = f => f.kind === "number" ? String(f.value) : f.kind[0].toUpperCase() + f.kind.slice(1);
+      const value = f => f.kind === "number" ? f.value : f.kind === "lucky" ? 7 : f.kind === "wild" ? 6 : f.kind === "gold" ? 4 : 0;
+      const rolled = d => d.rolled === null ? null : d.faces[d.rolled];
+      const has = id => state.relics.some(r => r.id === id);
+      const sample = (items, n) => [...items].sort(() => Math.random() - 0.5).slice(0, n);
+      const makeDice = () => Array.from({ length: 5 }, (_, i) => ({
+        id: "d" + i,
+        faces: [1, 2, 3, 4, 5, 6].map(numberFace),
+        rolled: null,
+        locked: false
+      }));
+
+      let state = freshRun();
+      render();
+
+      function freshRun() {
+        return {
+          phase: "rolling",
+          round: 0,
+          gold: 8,
+          dice: roll(makeDice(), true),
+          relics: [],
+          rolls: 0,
+          shop: [],
+          last: null,
+          message: "Round 1: make 100 points."
+        };
+      }
+
+      function roll(dice, forceAll = false) {
+        return dice.map(d => d.locked && !forceAll ? d : { ...d, rolled: Math.floor(Math.random() * d.faces.length) });
+      }
+
+      // Dice modification system: upgrades permanently edit physical die faces for the current run.
+      function replaceFace(dice, predicate, nextFace) {
+        const hits = [];
+        dice.forEach((d, di) => d.faces.forEach((f, fi) => predicate(f) && hits.push([di, fi])));
+        if (!hits.length) return dice;
+        const [di, fi] = hits[Math.floor(Math.random() * hits.length)];
+        return dice.map((d, i) => i !== di ? d : {
+          ...d,
+          faces: d.faces.map((f, j) => j === fi ? { ...nextFace, modified: true } : f)
+        });
+      }
+
+      const upgrades = [
+        { id: "u1", name: "Replace 1 with 6", cost: 5, text: "Turn a random 1 face into a 6.", apply: d => replaceFace(d, f => value(f) === 1, numberFace(6, true)) },
+        { id: "u2", name: "Replace 2 with Lucky", cost: 6, text: "Turn a random 2 face into Lucky.", apply: d => replaceFace(d, f => value(f) === 2, makeFace("lucky", 0, true)) },
+        { id: "u3", name: "Gold Plate", cost: 5, text: "Turn a random 1 or 2 into Gold.", apply: d => replaceFace(d, f => value(f) === 1 || value(f) === 2, makeFace("gold", 0, true)) },
+        { id: "u4", name: "Wild Cut", cost: 7, text: "Turn a random 3 into Wild.", apply: d => replaceFace(d, f => value(f) === 3, makeFace("wild", 0, true)) },
+        { id: "u5", name: "Duplicate High", cost: 8, text: "Copy one die's highest face over its lowest face.", apply: duplicateHigh },
+        { id: "u6", name: "Void Shave", cost: 4, text: "Turn a random 1 into Void. Bad now, strong with Lowball.", apply: d => replaceFace(d, f => value(f) === 1, makeFace("void", 0, true)) },
+        { id: "u7", name: "Polish a 6", cost: 5, text: "Mark a random 6 as modified.", apply: d => replaceFace(d, f => value(f) === 6 && !f.modified, numberFace(6, true)) },
+        { id: "u8", name: "Lucky Injection", cost: 9, text: "Add one extra Lucky face to a random die.", apply: d => d.map((die, i) => i === Math.floor(Math.random() * d.length) ? { ...die, faces: [...die.faces, makeFace("lucky", 0, true)] } : die) }
+      ];
+
+      function duplicateHigh(dice) {
+        const di = Math.floor(Math.random() * dice.length);
+        return dice.map((d, i) => {
+          if (i !== di) return d;
+          const ranked = d.faces.map((f, fi) => ({ f, fi, v: value(f) })).sort((a, b) => a.v - b.v);
+          return { ...d, faces: d.faces.map((f, fi) => fi === ranked[0].fi ? { ...ranked[ranked.length - 1].f, modified: true } : f) };
+        });
+      }
+
+      function counts(values) {
+        const map = new Map();
+        values.forEach(v => map.set(v, (map.get(v) || 0) + 1));
+        return map;
+      }
+
+      function hasStraight(values, length) {
+        const unique = [...new Set(values)].sort((a, b) => a - b);
+        let run = 1;
+        for (let i = 1; i < unique.length; i++) {
+          run = unique[i] === unique[i - 1] + 1 ? run + 1 : 1;
+          if (run >= length) return true;
+        }
+        return false;
+      }
+
+      function patternHits(pattern, dice) {
+        const values = dice.map(rolled).filter(Boolean).map(value);
+        const groups = [...counts(values).values()].sort((a, b) => b - a);
+        if (pattern.id === "three") return groups[0] >= 3;
+        if (pattern.id === "four") return groups[0] >= 4;
+        if (pattern.id === "five") return groups[0] >= 5;
+        if (pattern.id === "house") return groups[0] === 3 && groups[1] === 2;
+        if (pattern.id === "small") return hasStraight(values, 4);
+        return hasStraight(values, 5);
+      }
+
+      // Scoring system: selected pattern creates the base score, then relic hooks stack bonuses and multipliers.
+      function scorePattern(pattern) {
+        let dice = state.dice;
+        if (has("magnet")) {
+          const high = Math.max(...dice.map(rolled).filter(Boolean).map(value));
+          dice = dice.map((d, i) => i === 4 ? { ...d, faces: [...d.faces, numberFace(high, true)], rolled: d.faces.length } : d);
+        }
+        if (!patternHits(pattern, dice)) return { dice, total: 0, base: 0, bonus: 0, mult: 0, goldBonus: 0, notes: ["Pattern missed"] };
+
+        const faces = dice.map(rolled).filter(Boolean);
+        const values = faces.map(value);
+        let base = pattern.base + values.reduce((sum, n) => sum + n * 5, 0);
+        let bonus = 0;
+        let mult = pattern.mult;
+        const notes = ["Dice pips +" + values.reduce((sum, n) => sum + n * 5, 0)];
+        const trigger = f => has("engineer") && f.modified ? 2 : 1;
+
+        faces.forEach((f, i) => {
+          if (has("lucky") && f.kind === "lucky") { bonus += 50 * trigger(f); notes.push("Lucky Charm"); }
+          if (has("crown") && value(f) === 6) { bonus += 20 * trigger(f); notes.push("Golden Crown"); }
+          if (has("cores") && f.modified) bonus += 15;
+          if (has("forge") && f.modified && value(f) === 6) bonus += 40;
+          if (has("low") && (value(f) === 1 || f.kind === "void")) bonus += 35 * trigger(f);
+          if (has("wild") && f.kind === "wild") mult += 1;
+          if (has("spark") && f.kind === "lucky" && [faces[i - 1], faces[i + 1]].some(n => n && value(n) === 6)) bonus += 70 * trigger(f);
+        });
+
+        if (has("gambler")) mult *= 1 + values.filter(v => v % 2 === 1).length * 0.5;
+        if (has("mirror") && values[0] === values[values.length - 1]) mult *= 2;
+        if (has("odd") && values.filter(v => v % 2 === 1).length >= 3) bonus += 80;
+        if (has("even") && values.filter(v => v > 0 && v % 2 === 0).length >= 3) bonus += 80;
+        if (has("straight") && (pattern.id === "small" || pattern.id === "large")) mult += 1;
+        if (has("interest")) mult *= 1 + state.gold * 0.05;
+        if (has("gear") && pattern.id === "five") mult += 2;
+        if (has("echo")) [...counts(values).values()].forEach(c => bonus += Math.floor(c / 2) * 25);
+        if (has("jackpot") && faces.filter(f => f.kind === "lucky").length >= 3) mult *= 3;
+        if (has("boss") && state.round === 4) mult *= 1.5;
+
+        return {
+          dice,
+          base,
+          bonus,
+          mult,
+          goldBonus: has("money") && pattern.id === "house" ? 6 : 0,
+          total: Math.floor((base + bonus) * mult),
+          notes
+        };
+      }
+
+      function createShop() {
+        const unowned = relicPool.filter(r => !state.relics.some(o => o.id === r.id));
+        return sample([...sample(unowned, 2).map(x => ({ type: "relic", item: x })), ...sample(upgrades, 2).map(x => ({ type: "upgrade", item: x }))], 3);
+      }
+
+      function choosePattern(pattern) {
+        const result = scorePattern(pattern);
+        const goldFaces = result.dice.map(rolled).filter(f => f && f.kind === "gold").length;
+        const earned = Math.max(3, Math.floor(result.total / 100)) + result.goldBonus + goldFaces * 2;
+        if (result.total < targets[state.round]) {
+          state = { ...state, phase: "game-over", dice: result.dice, last: { ...result, pattern }, message: `${result.total} did not beat target ${targets[state.round]}. Run ended.` };
+        } else if (state.round === 4) {
+          state = { ...state, phase: "won", dice: result.dice, gold: state.gold + earned, last: { ...result, pattern }, message: `Boss crushed for ${result.total}. Prototype run won.` };
+        } else {
+          state = { ...state, phase: "shop", dice: result.dice, gold: state.gold + earned, last: { ...result, pattern }, shop: createShop(), message: `Target beaten. Earned ${earned} gold. Buy one thing.` };
+        }
+        render();
+      }
+
+      function buy(item) {
+        if (state.gold < item.item.cost) return;
+        state = {
+          ...state,
+          gold: state.gold - item.item.cost,
+          relics: item.type === "relic" ? [...state.relics, item.item] : state.relics,
+          dice: item.type === "upgrade" ? item.item.apply(state.dice) : state.dice,
+          shop: [],
+          message: `Bought ${item.item.name}. Start the next round.`
+        };
+        render();
+      }
+
+      function nextRound() {
+        state = {
+          ...state,
+          phase: "rolling",
+          round: state.round + 1,
+          dice: roll(state.dice.map(d => ({ ...d, locked: false, rolled: null })), true),
+          rolls: 0,
+          last: null,
+          message: `Round ${state.round + 2}: make ${targets[state.round + 1]} points.`
+        };
+        render();
+      }
+
+      function render() {
+        document.getElementById("roundStat").textContent = `Round ${Math.min(state.round + 1, 5)} / 5`;
+        document.getElementById("targetStat").textContent = `Target ${targets[state.round] || 0}`;
+        document.getElementById("goldStat").textContent = `${state.gold} gold`;
+        document.getElementById("message").textContent = state.message;
+
+        document.getElementById("dice").innerHTML = state.dice.map(d => {
+          const f = rolled(d);
+          return `<button class="die ${d.locked ? "locked" : ""}" data-die="${d.id}" ${state.phase !== "rolling" ? "disabled" : ""}>
+            <div class="face">${f ? label(f) : "?"}</div>
+            <div class="muted">Value ${f ? value(f) : 0}</div>
+            <div class="faces">${d.faces.map(x => `<span class="mini ${x.modified ? "mod" : ""}">${label(x)}</span>`).join("")}</div>
+          </button>`;
+        }).join("");
+        document.querySelectorAll("[data-die]").forEach(btn => btn.onclick = () => {
+          state = { ...state, dice: state.dice.map(d => d.id === btn.dataset.die ? { ...d, locked: !d.locked } : d) };
+          render();
+        });
+
+        const controls = document.getElementById("controls");
+        controls.innerHTML = "";
+        if (state.phase === "rolling") {
+          controls.innerHTML = `<button id="reroll" ${state.rolls >= 2 ? "disabled" : ""}>Reroll (${2 - state.rolls})</button>`;
+          document.getElementById("reroll").onclick = () => {
+            state = { ...state, dice: roll(state.dice), rolls: state.rolls + 1, message: `${1 - state.rolls} rerolls left.` };
+            render();
+          };
+        }
+        if (state.phase === "game-over" || state.phase === "won") {
+          controls.innerHTML = `<button id="newRun">New Run</button>`;
+          document.getElementById("newRun").onclick = () => { state = freshRun(); render(); };
+        }
+
+        document.getElementById("patterns").innerHTML = state.phase === "rolling" ? patterns.map(p => {
+          const ok = patternHits(p, state.dice);
+          return `<button class="card patternBtn" data-pattern="${p.id}">
+            <h3>${p.name}</h3>
+            <p class="muted">Base ${p.base}, x${p.mult}</p>
+            <p class="${ok ? "hit" : "miss"}">${ok ? "Hits" : "Miss scores 0"}</p>
+          </button>`;
+        }).join("") : "";
+        document.querySelectorAll("[data-pattern]").forEach(btn => btn.onclick = () => choosePattern(patterns.find(p => p.id === btn.dataset.pattern)));
+
+        const shopWrap = document.getElementById("shopWrap");
+        if (state.phase === "shop") {
+          shopWrap.innerHTML = `<h2 style="margin-top:18px">Shop: buy one</h2><div class="shop">${state.shop.map((entry, i) => `
+            <div class="card">
+              <div class="kind">${entry.type}</div>
+              <h3>${entry.item.name}</h3>
+              <p class="muted" style="min-height:44px">${entry.item.text}</p>
+              <button data-buy="${i}" ${state.gold < entry.item.cost ? "disabled" : ""}>Buy ${entry.item.cost}g</button>
+            </div>`).join("")}</div>
+            <div class="row controls"><button class="secondary" id="skip">Skip</button><button id="next">Next Round</button></div>`;
+          document.querySelectorAll("[data-buy]").forEach(btn => btn.onclick = () => buy(state.shop[Number(btn.dataset.buy)]));
+          document.getElementById("skip").onclick = () => { state = { ...state, shop: [], message: "Saved gold. Start the next round." }; render(); };
+          document.getElementById("next").onclick = nextRound;
+        } else {
+          shopWrap.innerHTML = "";
+        }
+
+        const last = document.getElementById("lastScore");
+        last.innerHTML = state.last ? `<div>${state.last.pattern.name}</div><div class="scoreTotal">${state.last.total}</div><div>Base ${state.last.base} + Bonus ${state.last.bonus}</div><div>Multiplier x${state.last.mult.toFixed(2)}</div><div class="muted">${state.last.notes.join(" | ")}</div>` : "No score yet.";
+        document.getElementById("relics").innerHTML = state.relics.length ? state.relics.map(r => `<div class="relic"><strong>${r.name}</strong><p class="muted">${r.text}</p></div>`).join("") : "None yet.";
+      }
+    </script>
+  </body>
+</html>
